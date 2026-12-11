@@ -1,5 +1,5 @@
-const SUPABASE_URL = "https://VOTRE-PROJET.supabase.co",
-  SUPABASE_KEY = "VOTRE_CLE_ANON_PUBLIQUE",
+const SUPABASE_URL = "https://uoddwpgyzvgvprucvkjv.supabase.co",
+  SUPABASE_KEY = "sb_publishable_vCgHPyuVkRLNQ3b6h-sVkw_pKuuJnJs",
   ADMIN_PIN = "2026";
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY),
   DURATION = 30000,
