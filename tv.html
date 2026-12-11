@@ -92,17 +92,28 @@
           v.innerHTML = `<div class="bar"><i id="fill"></i><em id="sec"></em></div><h2>${Q.text}</h2>${b}${board()}`;
         } else if (S.phase == "podium") {
           const t = G.slice(0, 3);
-          v.innerHTML = `<h1>🏆 THE WINNERS 🏆</h1><div class="pod">${[1, 0, 2]
-            .filter((i) => t[i])
-            .map(
-              (i) =>
-                `<div class="p p${i + 1}"><b>${t[i].name}</b>${t[i].score} pts<div class="step">${i + 1}</div></div>`,
-            )
-            .join("")}</div>`;
-          if (!done) {
-            done = true;
-            sfx.win();
-          }
+
+          const podiumOrder = [
+            { team: t[1], rank: 2 },
+            { team: t[0], rank: 1 },
+            { team: t[2], rank: 3 }
+          ];
+          
+          v.innerHTML = `
+            <h1>🏆 THE WINNERS 🏆</h1>
+            <div class="pod">
+              ${podiumOrder
+                .filter(item => item.team)
+                .map(item => `
+                  <div class="p p${item.rank}">
+                    <b>${escapeHTML(item.team.name)}</b>
+                    ${Number(item.team.score)} pts
+                    <div class="step">${item.rank}</div>
+                  </div>
+                `)
+                .join("")}
+            </div>
+          `;
         } else
           v.innerHTML =
             `<h1>BIG BRAIN CHALLENGE</h1><h3>★ NEW YEAR SPECIAL ★</h3>` +
