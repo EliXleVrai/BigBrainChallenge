@@ -190,6 +190,7 @@ const sfx = {
   }
 };
 
+
 function drawPixel(canvas, image, progress) {
   if (!canvas || !image || !image.naturalWidth) return;
 
@@ -202,13 +203,18 @@ function drawPixel(canvas, image, progress) {
   canvas.width = width;
   canvas.height = height;
 
-  const factor = Math.max(0.02, Math.min(1, progress));
+  // Progression non linéaire : très pixelisé au début
+  const p = Math.max(0, Math.min(1, progress));
+  const factor = 0.005 + Math.pow(p, 2.2) * 0.995;
+
+  // Résolution de départ : seulement quelques pixels !
   const smallWidth = Math.max(4, Math.round(width * factor));
   const smallHeight = Math.max(3, Math.round(height * factor));
 
   context.clearRect(0, 0, width, height);
   context.imageSmoothingEnabled = false;
 
+  // Réduction puis agrandissement sans lissage
   context.drawImage(image, 0, 0, smallWidth, smallHeight);
   context.drawImage(
     canvas,
@@ -216,3 +222,4 @@ function drawPixel(canvas, image, progress) {
     0, 0, width, height
   );
 }
+
