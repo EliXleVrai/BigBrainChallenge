@@ -273,3 +273,145 @@ input {
   width: 70%;
   max-width: 340px;
 }
+
+
+/* ===== BBL ADMIN IMPROVEMENTS ===== */
+
+[hidden] {
+  display: none !important;
+}
+
+.admin-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  border-bottom: 2px dashed var(--tan);
+  padding-bottom: 12px;
+  margin-bottom: 18px;
+}
+
+.admin-header h2 {
+  margin-bottom: 0;
+}
+
+.admin-header p {
+  margin: 4px 0;
+  color: var(--tan);
+}
+
+.admin-message {
+  min-height: 1.2em;
+  color: var(--cream);
+}
+
+.admin-message.error {
+  color: #ff6b5c;
+}
+
+.admin-questions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  margin: 12px 0 24px;
+}
+
+.admin-questions button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-actions button {
+  flex: 1 1 150px;
+}
+
+.team-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.team-line b {
+  color: var(--cream);
+}
+
+.team-line span {
+  color: var(--tan);
+}
+
+.team-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.team-controls button {
+  min-width: 48px;
+  padding: 6px 12px;
+}
+
+.admin-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-add input {
+  flex: 1 1 180px;
+  width: auto;
+  min-width: 0;
+}
+
+.admin-add button {
+  flex: 0 1 auto;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+input {
+  max-width: 100%;
+}
+
+@media (max-width: 600px) {
+  .view {
+    padding: 14px;
+  }
+
+  .admin-header {
+    align-items: flex-start;
+  }
+
+  .admin-actions {
+    flex-direction: column;
+  }
+
+  .admin-actions button {
+    width: 100%;
+  }
+
+  .admin-add {
+    flex-direction: column;
+  }
+
+  .admin-add input,
+  .admin-add button {
+    width: 100%;
+  }
+
+  .team-controls button {
+    flex: 1 1 42px;
+  }
+}
