@@ -64,17 +64,42 @@ function escapeHTML(value) {
 }
 
 function live(tables, callback) {
-  const channel = db.channel("bbc-" + Math.random().toString(36).slice(2));
+  const channel = db.channel(
+    "bbc-" + Math.random().toString(36).slice(2)
+  );
 
   tables.forEach((table) => {
     channel.on(
       "postgres_changes",
-      { event: "*", schema: "public", table },
+      {
+        event: "*",
+        schema: "public",
+        table
+      },
       callback
     );
   });
 
-  channel.subscribe();
+  channel.subscribe((status, err) => {
+    console.log("[BBC Realtime]", status);
+
+    if (status === "SUBSCRIBED") {
+      console.log("Connexion Realtime réussie !");
+    }
+
+    if (status === "CHANNEL_ERROR") {
+      console.error("Erreur Realtime :", err);
+    }
+
+    if (status === "TIMED_OUT") {
+      console.error("Connexion Realtime expirée.");
+    }
+
+    if (status === "CLOSED") {
+      console.warn("Connexion Realtime fermée.");
+    }
+  });
+
   return channel;
 }
 
