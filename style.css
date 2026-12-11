@@ -551,57 +551,43 @@ body {
   }
 }
 
-/* Panneau de commandes de la télévision */
+/* Correctif : télé cathodique sans écraser le contenu */
 .tv {
+  box-sizing: border-box !important;
+  width: min(920px, 94vw) !important;
+  max-width: 920px !important;
+  padding: 22px !important;
+  padding-right: 22px !important;
+  margin-left: auto;
+  margin-right: auto;
   position: relative;
-  padding-right: 145px !important;
-  overflow: visible;
 }
 
-/* Panneau latéral : haut-parleur + commandes */
+/* Commandes décoratives sur la façade */
 .tv::after {
   content: "";
   position: absolute;
-  z-index: 5;
-  top: 50%;
-  right: 18px;
-  transform: translateY(-50%);
-  width: 105px;
-  height: 72%;
-  min-height: 230px;
-  border-radius: 14px;
+  right: 22px;
+  bottom: 10px;
+  width: 90px;
+  height: 28px;
   border: 2px solid #6f351f;
+  border-radius: 8px;
   background:
-    /* Molette */
-    radial-gradient(circle at 50% 78%, #d7b17b 0 8px, #49301f 9px 13px, #1d1712 14px 17px, transparent 18px),
-    /* Bouton principal */
-    radial-gradient(circle at 50% 94%, #b83b27 0 9px, #54251b 10px 13px, transparent 14px),
-    /* Grille du haut-parleur */
-    repeating-linear-gradient(0deg, #211b16 0 2px, #795039 2px 4px);
-  background-size: 100% 100%;
-  box-shadow:
-    inset 0 0 0 4px #b77c4d,
-    3px 4px 8px #0009;
-}
-
-/* Petits boutons décoratifs */
-.tv {
-  background-image:
-    radial-gradient(circle at calc(100% - 70px) 25%, #d6b17c 0 7px, #59351f 8px 11px, transparent 12px),
-    radial-gradient(circle at calc(100% - 70px) 39%, #d6b17c 0 7px, #59351f 8px 11px, transparent 12px),
-    radial-gradient(circle at calc(100% - 70px) 53%, #d6b17c 0 7px, #59351f 8px 11px, transparent 12px);
+    radial-gradient(circle at 18px 13px, #d6b17c 0 6px, #49301f 7px 9px, transparent 10px),
+    radial-gradient(circle at 45px 13px, #b83b27 0 6px, #49301f 7px 9px, transparent 10px),
+    repeating-linear-gradient(90deg, #211b16 0 2px, #795039 2px 4px);
+  box-shadow: inset 0 0 0 2px #b77c4d, 2px 3px 5px #0008;
+  pointer-events: none;
 }
 
 @media (max-width: 600px) {
   .tv {
-    padding-right: 18px !important;
+    width: 96vw !important;
+    padding: 12px !important;
   }
 
   .tv::after {
     display: none;
-  }
-
-  .tv {
-    background-image: none;
   }
 }
