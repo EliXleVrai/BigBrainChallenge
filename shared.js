@@ -49,7 +49,7 @@ function playEffect(name, volume = 0.85) {
   return audio;
 }
 
-const L = ["A", "B", "C", "D"];
+const L = ["A", "B", "C", "D", "E", "F"];
 
 const $ = (id) => document.getElementById(id);
 
