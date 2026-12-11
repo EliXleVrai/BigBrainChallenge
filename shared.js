@@ -1,0 +1,10 @@
+const SUPABASE_URL='https://VOTRE-PROJET.supabase.co',SUPABASE_KEY='VOTRE_CLE_ANON_PUBLIQUE',ADMIN_PIN='2026';
+const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY),DURATION=30000,L=['A','B','C','D'];
+const getState=async()=>(await db.from('game').select('*').eq('id',1).single()).data;
+const getQuestion=async i=>(await db.from('questions').select('*').eq('idx',i).maybeSingle()).data;
+const getGroups=async()=>(await db.from('groups').select('*').order('score',{ascending:false}).order('id')).data||[];
+const isReveal=s=>s.phase=='question'&&Date.now()-s.started_at>=DURATION;
+const $=id=>document.getElementById(id);
+function live(tables,cb){const c=db.channel('bbc'+Math.random());tables.forEach(t=>c.on('postgres_changes',{event:'*',schema:'public',table:t},cb));c.subscribe()}
+let ac;function tone(f,t,d,ty='square',v=.12){try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain(),n=ac.currentTime+t;o.type=ty;o.frequency.value=f;g.gain.setValueAtTime(v,n);g.gain.exponentialRampToValueAtTime(.001,n+d);o.connect(g);g.connect(ac.destination);o.start(n);o.stop(n+d)}catch(e){}}
+const sfx={win(){[523,659,784,1047].forEach((f,i)=>tone(f,i*.1,.25))},lose(){tone(160,0,.5,'sawtooth',.25);tone(110,.3,.7,'sawtooth',.25)},reveal(){tone(440,0,.15);tone(880,.15,.4)},start(){tone(330,0,.1);tone(494,.12,.2)}};
