@@ -1,433 +1,581 @@
+
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>BBL Chanel</title>
-    <link
-      href="https://fonts.googleapis.com/css2?family=Bungee&family=VT323&display=swap"
-      rel="stylesheet"
-    />
-    <link rel="stylesheet" href="style.css" />
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
-  </head>
-  <body>
-    <div class="tv">
-      <div class="view" id="view">
-        <h1>BBL CHANEL</h1>
-        <button onclick="start()">▶ POWER ON</button>
-      </div>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>BBL Chanel</title>
+
+  <link
+    href="https://fonts.googleapis.com/css2?family=Bungee&family=VT323&display=swap"
+    rel="stylesheet"
+  >
+
+  <link rel="stylesheet" href="style.css">
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+</head>
+
+<body>
+
+  <div class="tv">
+    <div class="view" id="view">
+      <h1>BBL CHANEL</h1>
+      <button onclick="start()">▶ POWER ON</button>
     </div>
-    <div id="connection-status">CONNECTING...</div>
-    <div class="fx" id="fx"></div>
-    <script src="shared.js"></script>
-    <script>
-      let S = null;
-      let Q = null;
-      let G = [];
-      let PL = [];
-      let A = [];
-    
-      let seen = 0;
-      let done = false;
-      let loading = false;
-      let reloadRequested = false;
-      let bbcChannel = null;
-    
-      const img = new Image();
-    
-      // ==========================================
-      // CONNEXION
-      // ==========================================
-    
-      function setConnectionStatus(message, error = false) {
-        let el = $("connection-status");
-    
-        if (!el) {
-          el = document.createElement("div");
-          el.id = "connection-status";
-          document.body.appendChild(el);
+  </div>
+
+  <div id="connection-status">CONNECTING...</div>
+  <div class="fx" id="fx"></div>
+
+  <script src="shared.js"></script>
+
+  <script>
+    // ==========================================
+    // VARIABLES
+    // ==========================================
+
+    let S = null;
+    let Q = null;
+    let G = [];
+    let PL = [];
+    let A = [];
+
+    let seen = 0;
+    let done = false;
+    let loading = false;
+    let reloadRequested = false;
+    let bbcChannel = null;
+
+    let questionMusicActive = false;
+    let currentQuestionId = null;
+    let audioReady = false;
+    let audioUnlockPromise = null;
+
+    const img = new Image();
+
+    // Musique persistante : on réutilise le même élément
+    // audio pour éviter les problèmes de permission du navigateur.
+
+    const questionMusic = new Audio("./musics/question.mp3");
+    questionMusic.loop = true;
+    questionMusic.volume = 0.42;
+    questionMusic.preload = "auto";
+
+    questionMusic.addEventListener("error", () => {
+      console.error(
+        "[BBC AUDIO] Impossible de charger musics/question.mp3",
+        questionMusic.error
+      );
+    });
+
+    questionMusic.addEventListener("playing", () => {
+      console.log("[BBC AUDIO] Musique de question en lecture !");
+    });
+
+    // ==========================================
+    // AUDIO
+    // ==========================================
+
+    function unlockAudio() {
+      if (audioUnlockPromise) return audioUnlockPromise;
+
+      // Cette fonction est appelée directement depuis
+      // le clic POWER ON.
+
+      questionMusic.muted = true;
+
+      audioUnlockPromise = questionMusic.play()
+        .then(() => {
+          questionMusic.pause();
+          questionMusic.currentTime = 0;
+          questionMusic.muted = false;
+
+          audioReady = true;
+
+          console.log("[BBC AUDIO] Audio débloqué !");
+        })
+        .catch(error => {
+          questionMusic.muted = false;
+          audioUnlockPromise = null;
+
+          console.error("[BBC AUDIO] Déblocage impossible :", error);
+        });
+
+      return audioUnlockPromise;
+    }
+
+    async function playQuestionMusic() {
+      if (questionMusicActive) return;
+
+      if (!audioReady) {
+        await unlockAudio();
+      }
+
+      if (!audioReady) {
+        console.warn("[BBC AUDIO] Lecture non autorisée.");
+        return;
+      }
+
+      try {
+        questionMusic.currentTime = 0;
+        questionMusic.volume = 0.42;
+
+        await questionMusic.play();
+
+        questionMusicActive = true;
+
+        console.log("[BBC AUDIO] Musique lancée !");
+      } catch (error) {
+        console.error("[BBC AUDIO] Erreur de lecture :", error);
+      }
+    }
+
+    function stopQuestionMusic() {
+      if (!questionMusicActive && questionMusic.paused) return;
+
+      questionMusic.pause();
+      questionMusic.currentTime = 0;
+      questionMusicActive = false;
+
+      console.log("[BBC AUDIO] Musique arrêtée.");
+    }
+
+    // ==========================================
+    // CONNEXION
+    // ==========================================
+
+    function setConnectionStatus(message, error = false) {
+      let el = $("connection-status");
+
+      if (!el) {
+        el = document.createElement("div");
+        el.id = "connection-status";
+        document.body.appendChild(el);
+      }
+
+      el.textContent = message;
+      el.style.color = error ? "#ff6255" : "#efd4a4";
+    }
+
+    function showError(error) {
+      console.error("[BBC TV]", error);
+
+      const message = error?.message || String(error);
+      setConnectionStatus("ERROR: " + message, true);
+    }
+
+    // ==========================================
+    // CHARGEMENT DES DONNÉES
+    // ==========================================
+
+    async function load() {
+      if (loading) {
+        reloadRequested = true;
+        return;
+      }
+
+      loading = true;
+
+      try {
+        const state = await getState();
+
+        if (!state) {
+          throw new Error("Game state not found");
         }
-    
-        el.textContent = message;
-        el.style.color = error ? "#ff6255" : "#efd4a4";
-      }
-    
-      function showError(error) {
-        console.error("[BBC TV]", error);
-    
-        const message = error?.message || String(error);
-        setConnectionStatus("ERROR: " + message, true);
-      }
-    
-      // ==========================================
-      // CHARGEMENT DES DONNÉES
-      // ==========================================
-    
-      async function load() {
-        if (loading) {
-          reloadRequested = true;
-          return;
-        }
-    
-        loading = true;
-    
-        try {
-          setConnectionStatus("LOADING...");
-    
-          // État de la partie
-          const state = await getState();
-    
-          if (!state) {
-            throw new Error("Game state not found");
-          }
-    
-          if (
-            !S ||
-            state.started_at !== S.started_at ||
-            state.phase !== S.phase ||
-            state.q_idx !== S.q_idx
-          ) {
-            done = false;
-    
-            if (state.phase === "question") {
-              sfx.start();
-            }
-          }
-    
-          S = state;
-    
-          // Question actuelle
-          Q = S.phase === "question"
-            ? await getQuestion(S.q_idx)
-            : null;
-    
-          // Équipes
-          G = await getGroups();
-    
-          // Joueurs
-          const playersResult = await db
-            .from("players")
-            .select("*");
-    
-          if (playersResult.error) {
-            throw playersResult.error;
-          }
-    
-          PL = playersResult.data || [];
-    
-          // Réponses
-          if (Q) {
-            const answersResult = await db
-              .from("answers")
-              .select("*")
-              .eq("q_idx", S.q_idx);
-    
-            if (answersResult.error) {
-              throw answersResult.error;
-            }
-    
-            A = answersResult.data || [];
-          } else {
-            A = [];
-          }
-    
-          // Image du défi Pixel
-          if (Q?.image && img.src !== Q.image) {
-            img.src = Q.image;
-          }
-    
-          draw();
-          ev();
-    
-          setConnectionStatus("CONNECTED");
-        } catch (error) {
-          showError(error);
-        } finally {
-          loading = false;
-    
-          if (reloadRequested) {
-            reloadRequested = false;
-            load();
-          }
-        }
-      }
-    
-      // ==========================================
-      // DONNÉES DES ÉQUIPES
-      // ==========================================
-    
-      function gn(id) {
-        return (G.find(g => g.id == id) || {}).name || "Unknown";
-      }
-    
-      function board() {
-        return `
-          <div class="board">
-            ${G.map(g => `
-              <div class="g">
-                ${escapeHTML(g.name)}
-                <span>${Number(g.score) || 0}</span>
-              </div>
-            `).join("")}
-          </div>
-        `;
-      }
-    
-      function lobby() {
-        return `
-          <div class="board">
-            ${G.map(g => {
-              const members = PL
-                .filter(p => p.group_id == g.id)
-                .map(p => escapeHTML(p.name))
-                .join(", ");
-    
-              return `
-                <div class="g">
-                  ${escapeHTML(g.name)}
-                  <small>${members || "…"}</small>
-                </div>
-              `;
-            }).join("")}
-          </div>
-    
-          ${
-            PL.some(p => !p.group_id)
-              ? `<p>Waiting: ${
-                  PL.filter(p => !p.group_id)
-                    .map(p => escapeHTML(p.name))
-                    .join(", ")
-                }</p>`
-              : ""
-          }
-        `;
-      }
-    
-      // ==========================================
-      // AFFICHAGE
-      // ==========================================
-    
-      function draw() {
-        const v = $("view");
-    
-        if (!v || !S) return;
-    
-        // QUESTION
-        if (S.phase === "question" && Q) {
-          const revealed = isReveal(S);
-          const type = Q.type;
-    
-          let content = "";
-    
-          if (type === "price") {
-            if (revealed) {
-              content = `<h1>${escapeHTML(String(S.correct))}</h1>`;
-    
-              content += [...A]
-                .sort((a, b) =>
-                  Math.abs(a.choice - S.correct) -
-                  Math.abs(b.choice - S.correct)
-                )
-                .map(a => `
-                  <div class="g">
-                    ${escapeHTML(gn(a.group_id))}
-                    <span>${Number(a.choice)}</span>
-                  </div>
-                `)
-                .join("");
-            } else {
-              content = '<h1 class="blink">?</h1>';
+
+        const questionId =
+          `${state.started_at}-${state.q_idx}`;
+
+        const newPhase =
+          !S ||
+          state.phase !== S.phase ||
+          state.started_at !== S.started_at ||
+          state.q_idx !== S.q_idx;
+
+        if (newPhase) {
+          done = false;
+
+          if (state.phase === "question") {
+            sfx.start();
+
+            currentQuestionId = questionId;
+
+            if (!isReveal(state)) {
+              playQuestionMusic();
             }
           } else {
-            if (type === "pixel") {
-              content += '<canvas id="cv" class="pix"></canvas>';
-            }
-    
-            content += `
-              <div class="opts">
-                ${(S.opts || []).map((option, i) => `
-                  <div class="opt ${
-                    revealed
-                      ? (i == S.correct ? "ok" : "no")
-                      : ""
-                  }">
-                    <b>${escapeHTML(String(L[i]))}</b>
-                    ${escapeHTML(String(option))}
-                  </div>
-                `).join("")}
-              </div>
-            `;
+            currentQuestionId = null;
+            stopQuestionMusic();
           }
-    
-          v.innerHTML = `
-            <div class="bar">
-              <i id="fill"></i>
-              <em id="sec"></em>
-            </div>
-    
-            <h2>${escapeHTML(Q.text)}</h2>
-    
-            ${content}
-    
-            ${board()}
-          `;
-    
-          return;
         }
-    
-        // PODIUM
-        if (S.phase === "podium") {
-          const sorted = [...G].sort(
-            (a, b) => Number(b.score) - Number(a.score)
-          );
-    
-          const podiumOrder = [
-            { team: sorted[1], rank: 2 },
-            { team: sorted[0], rank: 1 },
-            { team: sorted[2], rank: 3 }
-          ];
-    
-          v.innerHTML = `
-            <h1>🏆 THE WINNERS 🏆</h1>
-    
-            <div class="pod">
-              ${podiumOrder
-                .filter(item => item.team)
-                .map(item => `
-                  <div class="p p${item.rank}">
-                    <b>${escapeHTML(item.team.name)}</b>
-                    ${Number(item.team.score) || 0} pts
-                    <div class="step">${item.rank}</div>
-                  </div>
-                `)
-                .join("")}
-            </div>
-          `;
-    
-          return;
+
+        S = state;
+
+        // Question actuelle
+
+        Q = S.phase === "question"
+          ? await getQuestion(S.q_idx)
+          : null;
+
+        // Équipes
+
+        G = await getGroups();
+
+        // Joueurs
+
+        const playersResult = await db
+          .from("players")
+          .select("*");
+
+        if (playersResult.error) {
+          throw playersResult.error;
         }
-    
-        // LOBBY / ACCUEIL
-        v.innerHTML = `
-          <h1>BIG BRAIN CHALLENGE</h1>
-          <h3>★ NEW YEAR SPECIAL ★</h3>
-    
-          ${
-            S.code
-              ? `
-                <h2>
-                  Join on ${escapeHTML(location.host)}
-                  <br>
-                  CODE: ${escapeHTML(S.code)}
-                </h2>
-                ${lobby()}
-              `
-              : '<p class="blink">PLEASE STAND BY...</p>'
+
+        PL = playersResult.data || [];
+
+        // Réponses
+
+        if (Q) {
+          const answersResult = await db
+            .from("answers")
+            .select("*")
+            .eq("q_idx", S.q_idx);
+
+          if (answersResult.error) {
+            throw answersResult.error;
           }
-        `;
-      }
-    
-      // ==========================================
-      // ÉVÉNEMENTS ET ANIMATIONS
-      // ==========================================
-    
-      function ev() {
-        const event = S?.event;
-    
-        if (!event || event.ts == seen) return;
-    
-        seen = event.ts;
-    
-        if (Date.now() - event.ts > 6000) return;
-    
-        const overlay = $("fx");
-    
-        overlay.className =
-          "fx " + (event.delta > 0 ? "win" : "lose");
-    
-        overlay.innerHTML = `
-          ${event.delta > 0 ? "+" + event.delta : "WRONG!"}
-          <small>${escapeHTML(event.name || "")}</small>
-        `;
-    
-        if (event.delta > 0) {
-          sfx.win();
+
+          A = answersResult.data || [];
         } else {
-          sfx.lose();
+          A = [];
         }
-    
-        setTimeout(() => {
-          overlay.className = "fx";
-        }, 2800);
-      }
-    
-      // ==========================================
-      // CHRONOMÈTRE
-      // ==========================================
-    
-      setInterval(() => {
-        if (!S || S.phase !== "question") return;
-    
-        const elapsed = Date.now() - S.started_at;
-        const left = Math.max(0, DURATION - elapsed);
-    
-        const fill = $("fill");
-        const sec = $("sec");
-    
-        if (fill) {
-          fill.style.width =
-            (left / DURATION) * 100 + "%";
+
+        // Image du défi Pixel
+
+        if (Q?.image && img.src !== Q.image) {
+          img.src = Q.image;
         }
-    
-        if (sec) {
-          sec.textContent = Math.ceil(left / 1000);
-        }
-    
-        // Pixel
-        if (Q?.type === "pixel" && $("cv")) {
-          drawPixel(
-            $("cv"),
-            img,
-            1 - left / DURATION
-          );
-        }
-    
-        // Fin du temps
-        if (left === 0 && !done) {
-          done = true;
-          sfx.reveal();
+
+        draw();
+        ev();
+
+        setConnectionStatus("CONNECTED");
+
+      } catch (error) {
+        showError(error);
+
+      } finally {
+        loading = false;
+
+        if (reloadRequested) {
+          reloadRequested = false;
           load();
         }
-      }, 200);
-    
-      // ==========================================
-      // DÉMARRAGE
-      // ==========================================
-    
-      function start() {
-        tone(1, 0, 0.01);
-    
-        load();
-    
-        if (bbcChannel) return;
-    
-        bbcChannel = live(
-          ["game", "groups", "players", "answers"],
-          () => load()
+      }
+    }
+
+    // ==========================================
+    // DONNÉES DES ÉQUIPES
+    // ==========================================
+
+    function gn(id) {
+      return (G.find(g => g.id == id) || {}).name || "Unknown";
+    }
+
+    function board() {
+      return `
+        <div class="board">
+          ${G.map(g => `
+            <div class="g">
+              ${escapeHTML(g.name)}
+              <span>${Number(g.score) || 0}</span>
+            </div>
+          `).join("")}
+        </div>
+      `;
+    }
+
+    function lobby() {
+      return `
+        <div class="board">
+          ${G.map(g => {
+            const members = PL
+              .filter(p => p.group_id == g.id)
+              .map(p => escapeHTML(p.name))
+              .join(", ");
+
+            return `
+              <div class="g">
+                ${escapeHTML(g.name)}
+                <small>${members || "…"}</small>
+              </div>
+            `;
+          }).join("")}
+        </div>
+
+        ${
+          PL.some(p => !p.group_id)
+            ? `<p>Waiting: ${
+                PL.filter(p => !p.group_id)
+                  .map(p => escapeHTML(p.name))
+                  .join(", ")
+              }</p>`
+            : ""
+        }
+      `;
+    }
+
+    // ==========================================
+    // AFFICHAGE
+    // ==========================================
+
+    function draw() {
+      const v = $("view");
+
+      if (!v || !S) return;
+
+      // QUESTION
+
+      if (S.phase === "question" && Q) {
+        const revealed = isReveal(S);
+        const type = Q.type;
+
+        let content = "";
+
+        if (type === "price") {
+          if (revealed) {
+            content = `<h1>${escapeHTML(String(S.correct))}</h1>`;
+
+            content += [...A]
+              .sort((a, b) =>
+                Math.abs(a.choice - S.correct) -
+                Math.abs(b.choice - S.correct)
+              )
+              .map(a => `
+                <div class="g">
+                  ${escapeHTML(gn(a.group_id))}
+                  <span>${Number(a.choice)}</span>
+                </div>
+              `)
+              .join("");
+
+          } else {
+            content = '<h1 class="blink">?</h1>';
+          }
+
+        } else {
+          if (type === "pixel") {
+            content += '<canvas id="cv" class="pix"></canvas>';
+          }
+
+          content += `
+            <div class="opts">
+              ${(S.opts || []).map((option, i) => `
+                <div class="opt ${
+                  revealed
+                    ? (i == S.correct ? "ok" : "no")
+                    : ""
+                }">
+                  <b>${escapeHTML(String(L[i]))}</b>
+                  ${escapeHTML(String(option))}
+                </div>
+              `).join("")}
+            </div>
+          `;
+        }
+
+        v.innerHTML = `
+          <div class="bar">
+            <i id="fill"></i>
+            <em id="sec"></em>
+          </div>
+
+          <h2>${escapeHTML(Q.text)}</h2>
+
+          ${content}
+
+          ${board()}
+        `;
+
+        return;
+      }
+
+      // PODIUM
+
+      if (S.phase === "podium") {
+        const sorted = [...G].sort(
+          (a, b) => Number(b.score) - Number(a.score)
+        );
+
+        const podiumOrder = [
+          { team: sorted[1], rank: 2 },
+          { team: sorted[0], rank: 1 },
+          { team: sorted[2], rank: 3 }
+        ];
+
+        v.innerHTML = `
+          <h1>🏆 THE WINNERS 🏆</h1>
+
+          <div class="pod">
+            ${podiumOrder
+              .filter(item => item.team)
+              .map(item => `
+                <div class="p p${item.rank}">
+                  <b>${escapeHTML(item.team.name)}</b>
+                  ${Number(item.team.score) || 0} pts
+                  <div class="step">${item.rank}</div>
+                </div>
+              `)
+              .join("")}
+          </div>
+        `;
+
+        return;
+      }
+
+      // LOBBY / ACCUEIL
+
+      v.innerHTML = `
+        <h1>BIG BRAIN CHALLENGE</h1>
+        <h3>★ NEW YEAR SPECIAL ★</h3>
+
+        ${
+          S.code
+            ? `
+              <h2>
+                Join on ${escapeHTML(location.host)}
+                <br>
+                CODE: ${escapeHTML(S.code)}
+              </h2>
+              ${lobby()}
+            `
+            : '<p class="blink">PLEASE STAND BY...</p>'
+        }
+      `;
+    }
+
+    // ==========================================
+    // ÉVÉNEMENTS ET ANIMATIONS
+    // ==========================================
+
+    function ev() {
+      const event = S?.event;
+
+      if (!event || event.ts == seen) return;
+
+      seen = event.ts;
+
+      if (Date.now() - event.ts > 6000) return;
+
+      const overlay = $("fx");
+
+      overlay.className =
+        "fx " + (event.delta > 0 ? "win" : "lose");
+
+      overlay.innerHTML = `
+        ${event.delta > 0 ? "+" + event.delta : "WRONG!"}
+        <small>${escapeHTML(event.name || "")}</small>
+      `;
+
+      if (event.delta > 0) {
+        sfx.win();
+      } else {
+        sfx.lose();
+      }
+
+      setTimeout(() => {
+        overlay.className = "fx";
+      }, 2800);
+    }
+
+    // ==========================================
+    // CHRONOMÈTRE
+    // ==========================================
+
+    setInterval(() => {
+      if (!S || S.phase !== "question") return;
+
+      const elapsed = Date.now() - Number(S.started_at);
+      const left = Math.max(0, DURATION - elapsed);
+
+      const fill = $("fill");
+      const sec = $("sec");
+
+      if (fill) {
+        fill.style.width =
+          (left / DURATION) * 100 + "%";
+      }
+
+      if (sec) {
+        sec.textContent = Math.ceil(left / 1000);
+      }
+
+      // Défi Pixel
+
+      if (Q?.type === "pixel" && $("cv")) {
+        drawPixel(
+          $("cv"),
+          img,
+          1 - left / DURATION
         );
       }
-    
-      // ==========================================
-      // NETTOYAGE
-      // ==========================================
-    
-      window.addEventListener("beforeunload", () => {
-        if (bbcChannel) {
-          db.removeChannel(bbcChannel);
-        }
-      });
-    </script>
 
-  </body>
+      // Révélation
+
+      if (left === 0 && !done) {
+        done = true;
+
+        stopQuestionMusic();
+
+        sfx.reveal();
+
+        load();
+      }
+
+    }, 200);
+
+    // ==========================================
+    // DÉMARRAGE
+    // ==========================================
+
+    function start() {
+      // Débloque la lecture audio directement
+      // pendant le clic utilisateur.
+
+      unlockAudio();
+
+      // Petit son de démarrage
+
+      tone(1, 0, 0.01);
+
+      // Chargement
+
+      load();
+
+      // Connexion temps réel
+
+      if (bbcChannel) return;
+
+      bbcChannel = live(
+        ["game", "groups", "players", "answers"],
+        () => load()
+      );
+    }
+
+    // ==========================================
+    // NETTOYAGE
+    // ==========================================
+
+    window.addEventListener("beforeunload", () => {
+      stopQuestionMusic();
+
+      if (bbcChannel) {
+        db.removeChannel(bbcChannel);
+      }
+    });
+
+  </script>
+
+</body>
 </html>
