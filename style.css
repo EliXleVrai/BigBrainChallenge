@@ -591,3 +591,56 @@ body {
     display: none;
   }
 }
+
+/* ===== BIG BRAIN TV : NOUVELLES DIMENSIONS ===== */
+
+body {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start !important;
+  min-height: 100vh;
+  padding: 12px 0 24px !important;
+  box-sizing: border-box;
+}
+
+.tv {
+  width: min(1180px, 96vw) !important;
+  max-width: 1180px !important;
+  min-height: 0 !important;
+  height: auto !important;
+
+  margin: 8px auto 20px !important;
+  box-sizing: border-box;
+  padding: 22px 145px 22px 22px !important;
+}
+
+/* Écran intérieur */
+.tv .view {
+  width: 100%;
+  min-height: 420px;
+  max-height: 72vh;
+  box-sizing: border-box;
+  overflow: auto;
+}
+
+/* Téléphone */
+@media (max-width: 650px) {
+  body {
+    padding: 8px !important;
+  }
+
+  .tv {
+    width: 100% !important;
+    padding: 14px !important;
+    margin: 5px auto !important;
+  }
+
+  .tv .view {
+    min-height: 350px;
+    max-height: none;
+  }
+
+  .tv::after {
+    display: none;
+  }
+}
