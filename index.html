@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>BBL Chanel</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bungee&family=VT323&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+  </head>
+  <body>
+    <div class="tv"><div class="view" id="view"></div></div>
+    <script src="shared.js"></script>
+    <script>
+      let S,
+        Q,
+        G = [],
+        P = null,
+        mine = null,
+        seen = 0,
+        msg = "",
+        err = "";
+      async function load() {
+        S = await getState();
+        G = await getGroups();
+        P = localStorage.pid
+          ? (
+              await db
+                .from("players")
+                .select("*")
+                .eq("id", localStorage.pid)
+                .maybeSingle()
+            ).data
+          : null;
+        if (!P) delete localStorage.pid;
+        Q = S.phase == "question" ? await getQuestion(S.q_idx) : null;
+        mine = null;
+        if (Q && P && P.group_id) {
+          const { data } = await db
+            .from("answers")
+            .select("choice")
+            .eq("group_id", P.group_id)
+            .eq("q_idx", S.q_idx)
+            .maybeSingle();
+          mine = data ? +data.choice : null;
+        }
+        const e = S.event;
+        if (e && e.ts != seen) {
+          seen = e.ts;
+          if (P && e.gid == P.group_id && Date.now() - e.ts < 6000) {
+            msg = e.delta > 0 ? "+" + e.delta + " POINTS!" : "WRONG!";
+            e.delta > 0 ? sfx.win() : sfx.lose();
+            navigator.vibrate && navigator.vibrate(300);
+            setTimeout(() => {
+              msg = "";
+              draw(1);
+            }, 3000);
+          }
+        }
+        draw();
+      }
+      async function join() {
+        const c = $("code").value.trim().toUpperCase(),
+          n = $("nick").value.trim();
+        if (!n) return;
+        if (!S.code || c != S.code) {
+          err = "Wrong code";
+          return draw(1);
+        }
+        err = "";
+        const { data } = await db
+          .from("players")
+          .insert({ name: n })
+          .select()
+          .single();
+        localStorage.pid = data.id;
+        tone(1, 0, 0.01);
+        load();
+      }
+      const joinTeam = async (id) => {
+        await db.from("players").update({ group_id: id }).eq("id", P.id);
+        load();
+      };
+      async function createTeam() {
+        const n = $("tn").value.trim();
+        if (!n) return;
+        const { data } = await db
+          .from("groups")
+          .insert({ name: n })
+          .select()
+          .single();
+        joinTeam(data.id);
+      }
+      async function answer(i) {
+        if (isReveal(S)) return;
+        mine = i;
+        await db
+          .from("answers")
+          .upsert({ group_id: P.group_id, q_idx: S.q_idx, choice: i });
+        draw(1);
+      }
+      async function send() {
+        const v = parseFloat($("num").value);
+        if (isNaN(v)) return;
+        $("num").blur();
+        answer(v);
+      }
+      function draw(force) {
+        if (
+          !force &&
+          document.activeElement &&
+          document.activeElement.tagName == "INPUT"
+        )
+          return;
+        const v = $("view"),
+          g = P && G.find((x) => x.id == P.group_id);
+        if (!P) {
+          v.innerHTML = `<h1>BBL CHANEL</h1><h3>Join the show</h3>${S.code ? `<p><input id="code" placeholder="LOBBY CODE" maxlength="6"></p><p><input id="nick" placeholder="Your nickname"></p><p><button onclick="join()">JOIN</button></p><p>${err}</p>` : '<p class="blink">NO LOBBY OPEN YET</p><p><button onclick="load()">↻ Refresh</button></p>'}`;
+          return;
+        }
+        if (!g) {
+          v.innerHTML = `<h3>Hi ${P.name}! Pick a team</h3>${G.map((x) => `<p><button onclick="joinTeam(${x.id})">${x.name}</button></p>`).join("")}<p><input id="tn" placeholder="New team name"></p><p><button onclick="createTeam()">+ CREATE TEAM</button></p>`;
+          return;
+        }
+        let h = `<h3>${P.name} · ${g.name} · ${g.score} pts <button onclick="joinTeam(null)">↺</button></h3>${msg ? `<h1>${msg}</h1>` : ""}`;
+        if (S.phase == "question" && Q) {
+          const r = isReveal(S);
+          h += `<h2>${Q.text}</h2><p id="t"></p>`;
+          if (Q.type == "price") {
+            const hint =
+              mine == null
+                ? ""
+                : r
+                  ? ""
+                  : mine == S.correct
+                    ? "✓ Exactly!"
+                    : mine < S.correct
+                      ? "▲ MORE!"
+                      : "▼ LESS!";
+            h += r
+              ? `<h1>${S.correct}</h1><p>Your guess: ${mine ?? "–"}</p>`
+              : `<p><input id="num" type="number" inputmode="decimal" value="${mine ?? ""}"></p><p><button onclick="send()">SEND</button></p><h1>${hint}</h1>`;
+          } else {
+            h += `<div class="opts">${(S.opts || []).map((o, i) => `<button class="opt ${r ? (i == S.correct ? "ok" : "no") : mine == i ? "sel" : ""}" onclick="answer(${i})"><b>${L[i]}</b>${o}</button>`).join("")}</div>`;
+            if (r)
+              h +=
+                mine == null
+                  ? "<p>No answer…</p>"
+                  : mine == S.correct
+                    ? "<h3>✓ Good answer!</h3>"
+                    : "<h3>✗ Not this time</h3>";
+          }
+        } else if (S.phase == "podium")
+          h += "<h1>🏆 THE END 🏆</h1><p>Look at the big screen!</p>";
+        else h += '<h2>Get ready…</h2><p class="blink">PLEASE STAND BY</p>';
+        v.innerHTML = h;
+      }
+      setInterval(() => {
+        if (!S || S.phase != "question") return;
+        const left = Math.max(0, DURATION - (Date.now() - S.started_at)),
+          t = $("t");
+        if (t) t.textContent = left ? "⏱ " + Math.ceil(left / 1000) + "s" : "";
+        if (
+          (!left && t && !document.querySelector(".ok") && !$("num")) ||
+          (!left && $("num"))
+        )
+          draw(1);
+      }, 250);
+      load();
+      live(["game", "groups"], load);
+    </script>
+  </body>
+</html>

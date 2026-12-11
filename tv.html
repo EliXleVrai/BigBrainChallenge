@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>BBL Chanel</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bungee&family=VT323&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+  </head>
+  <body>
+    <div class="tv">
+      <div class="view" id="view">
+        <h1>BBL CHANEL</h1>
+        <button onclick="start()">▶ POWER ON</button>
+      </div>
+    </div>
+    <div class="fx" id="fx"></div>
+    <script src="shared.js"></script>
+    <script>
+      let S,
+        Q,
+        G = [],
+        PL = [],
+        A = [],
+        seen = 0,
+        done = false,
+        img = new Image();
+      async function load() {
+        const s = await getState();
+        if (!S || s.started_at != S.started_at || s.phase != S.phase) {
+          done = false;
+          if (s.phase == "question") sfx.start();
+        }
+        S = s;
+        Q = S.phase == "question" ? await getQuestion(S.q_idx) : null;
+        G = await getGroups();
+        PL = (await db.from("players").select("*")).data || [];
+        A = Q
+          ? (await db.from("answers").select("*").eq("q_idx", S.q_idx)).data ||
+            []
+          : [];
+        if (Q && Q.image && !img.src.endsWith(Q.image)) img.src = Q.image;
+        draw();
+        ev();
+      }
+      const gn = (id) => (G.find((g) => g.id == id) || {}).name;
+      const board = () =>
+        `<div class="board">${G.map((g) => `<div class="g">${g.name}<span>${g.score}</span></div>`).join("")}</div>`;
+      const lobby = () =>
+        `<div class="board">${G.map(
+          (g) =>
+            `<div class="g">${g.name}<small>${
+              PL.filter((p) => p.group_id == g.id)
+                .map((p) => p.name)
+                .join(", ") || "…"
+            }</small></div>`,
+        ).join("")}</div>` +
+        (PL.some((p) => !p.group_id)
+          ? `<p>Waiting: ${PL.filter((p) => !p.group_id)
+              .map((p) => p.name)
+              .join(", ")}</p>`
+          : "");
+      function draw() {
+        const v = $("view");
+        if (S.phase == "question" && Q) {
+          const r = isReveal(S),
+            t = Q.type;
+          let b;
+          if (t == "price")
+            b = r
+              ? `<h1>${S.correct}</h1>` +
+                [...A]
+                  .sort(
+                    (a, c) =>
+                      Math.abs(a.choice - S.correct) -
+                      Math.abs(c.choice - S.correct),
+                  )
+                  .map(
+                    (a) =>
+                      `<div class="g">${gn(a.group_id)}<span>${+a.choice}</span></div>`,
+                  )
+                  .join("")
+              : '<h1 class="blink">?</h1>';
+          else
+            b =
+              (t == "pixel" ? '<canvas id="cv" class="pix"></canvas>' : "") +
+              `<div class="opts">${(S.opts || []).map((o, i) => `<div class="opt ${r ? (i == S.correct ? "ok" : "no") : ""}"><b>${L[i]}</b>${o}</div>`).join("")}</div>`;
+          v.innerHTML = `<div class="bar"><i id="fill"></i><em id="sec"></em></div><h2>${Q.text}</h2>${b}${board()}`;
+        } else if (S.phase == "podium") {
+          const t = G.slice(0, 3);
+          v.innerHTML = `<h1>🏆 THE WINNERS 🏆</h1><div class="pod">${[1, 0, 2]
+            .filter((i) => t[i])
+            .map(
+              (i) =>
+                `<div class="p p${i + 1}"><b>${t[i].name}</b>${t[i].score} pts<div class="step">${i + 1}</div></div>`,
+            )
+            .join("")}</div>`;
+          if (!done) {
+            done = true;
+            sfx.win();
+          }
+        } else
+          v.innerHTML =
+            `<h1>BIG BRAIN CHALLENGE</h1><h3>★ NEW YEAR SPECIAL ★</h3>` +
+            (S.code
+              ? `<h2>Join on ${location.host}<br>CODE: ${S.code}</h2>${lobby()}`
+              : '<p class="blink">PLEASE STAND BY...</p>');
+      }
+      function ev() {
+        const e = S.event;
+        if (!e || e.ts == seen) return;
+        seen = e.ts;
+        if (Date.now() - e.ts > 6000) return;
+        const o = $("fx");
+        o.className = "fx " + (e.delta > 0 ? "win" : "lose");
+        o.innerHTML =
+          (e.delta > 0 ? "+" + e.delta : "WRONG!") + `<small>${e.name}</small>`;
+        e.delta > 0 ? sfx.win() : sfx.lose();
+        setTimeout(() => (o.className = "fx"), 2800);
+      }
+      setInterval(() => {
+        if (!S || S.phase != "question") return;
+        const left = Math.max(0, DURATION - (Date.now() - S.started_at)),
+          f = $("fill");
+        if (f) {
+          f.style.width = (left / DURATION) * 100 + "%";
+          $("sec").textContent = Math.ceil(left / 1000);
+        }
+        if (Q && Q.type == "pixel" && $("cv"))
+          drawPixel($("cv"), img, 1 - left / DURATION);
+        if (left == 0 && !done) {
+          done = true;
+          sfx.reveal();
+          load();
+        }
+      }, 200);
+      function start() {
+        tone(1, 0, 0.01);
+        load();
+        live(["game", "groups", "players", "answers"], load);
+      }
+    </script>
+  </body>
+</html>
