@@ -54,6 +54,21 @@
 
     const img = new Image();
 
+    img.onload = () => {
+      console.log("[BBC PIXEL] Image chargée :", img.src);
+    
+      if (Q?.type === "pixel" && $("cv") && S) {
+        const elapsed = Date.now() - Number(S.started_at);
+        const progress = Math.max(0, Math.min(1, elapsed / DURATION));
+    
+        drawPixel($("cv"), img, progress);
+      }
+    };
+    
+    img.onerror = () => {
+      console.error("[BBC PIXEL] Impossible de charger :", img.src);
+    };
+
     // Musique persistante : on réutilise le même élément
     // audio pour éviter les problèmes de permission du navigateur.
 
@@ -253,8 +268,10 @@
 
         // Image du défi Pixel
 
-        if (Q?.image && img.src !== Q.image) {
-          img.src = Q.image;
+        if (Q?.type === "pixel" && Q.image) {
+          if (img.getAttribute("src") !== Q.image) {
+            img.src = Q.image;
+          }
         }
 
         draw();
