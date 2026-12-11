@@ -11,6 +11,44 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 });
 
 const DURATION = 30000;
+
+const MUSIC_DIR = "musics";
+let currentMusic = null;
+
+function playTrack(name, { loop = false, volume = 0.7 } = {}) {
+  stopTrack();
+
+  const audio = new Audio(`${MUSIC_DIR}/${name}.mp3`);
+  audio.loop = loop;
+  audio.volume = volume;
+  currentMusic = audio;
+
+  audio.play().catch(error =>
+    console.warn("Audio unavailable:", name, error)
+  );
+
+  return audio;
+}
+
+function stopTrack() {
+  if (!currentMusic) return;
+
+  currentMusic.pause();
+  currentMusic.currentTime = 0;
+  currentMusic = null;
+}
+
+function playEffect(name, volume = 0.85) {
+  const audio = new Audio(`${MUSIC_DIR}/${name}.mp3`);
+  audio.volume = volume;
+
+  audio.play().catch(error =>
+    console.warn("Sound unavailable:", name, error)
+  );
+
+  return audio;
+}
+
 const L = ["A", "B", "C", "D"];
 
 const $ = (id) => document.getElementById(id);
