@@ -644,3 +644,43 @@ body {
     display: none;
   }
 }
+
+/* ===== BIG BRAIN TV : MODE GRAND ÉCRAN ===== */
+
+.tv {
+  width: calc(100vw - 24px) !important;
+  max-width: none !important;
+
+  height: calc(100vh - 24px) !important;
+  min-height: 0 !important;
+
+  margin: 12px auto !important;
+  box-sizing: border-box;
+
+  display: flex;
+  flex-direction: column;
+}
+
+/* L'écran prend toute la place disponible */
+.tv .view {
+  flex: 1;
+  width: 100%;
+  min-height: 0 !important;
+  max-height: none !important;
+  box-sizing: border-box;
+  overflow: auto;
+}
+
+/* Mobile */
+@media (max-width: 650px) {
+  .tv {
+    width: calc(100vw - 12px) !important;
+    height: calc(100dvh - 12px) !important;
+    margin: 6px auto !important;
+    padding: 12px !important;
+  }
+
+  .tv .view {
+    min-height: 0 !important;
+  }
+}
