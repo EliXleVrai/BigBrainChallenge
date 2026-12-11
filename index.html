@@ -31,7 +31,11 @@
       // CHARGEMENT
       // =====================================
     
-      async function load() {
+      // Les événements Realtime ne lancent jamais deux chargements en
+      // parallèle : un appel pendant un chargement en relance un juste après.
+      const load = serializedLoader(loadOnce);
+
+      async function loadOnce() {
         try {
           S = await getState();
           G = await getGroups();
@@ -66,12 +70,13 @@
               .select("choice")
               .eq("group_id", P.group_id)
               .eq("q_idx", S.q_idx)
-              .maybeSingle();
+              .limit(1);
     
             if (result.error) throw result.error;
     
-            mine = result.data
-              ? Number(result.data.choice)
+            const row = result.data?.[0];
+            mine = row
+              ? Number(row.choice)
               : null;
           }
     
@@ -84,7 +89,7 @@
             if (
               P &&
               e.gid == P.group_id &&
-              Date.now() - e.ts < 6000
+              serverNow() - e.ts < 6000
             ) {
               msg = e.delta > 0
                 ? "+" + e.delta + " POINTS!"
@@ -267,23 +272,31 @@
       async function answer(choice) {
         if (!P?.group_id || isReveal(S) || busy) return;
     
-        mine = choice;
+        busy = true;
+        err = "";
+        draw(true);
     
         try {
           const result = await db
             .from("answers")
-            .upsert({
-              group_id: P.group_id,
-              q_idx: S.q_idx,
-              choice: choice
-            });
+            .upsert(
+              {
+                group_id: P.group_id,
+                q_idx: S.q_idx,
+                choice: choice
+              },
+              { onConflict: "group_id,q_idx" }
+            );
     
           if (result.error) throw result.error;
     
-          draw(true);
+          // On n'affiche le choix comme envoyé qu'une fois confirmé
+          mine = choice;
     
         } catch (error) {
           err = error.message;
+        } finally {
+          busy = false;
           draw(true);
         }
       }
@@ -518,7 +531,7 @@
     
         const left = Math.max(
           0,
-          DURATION - (Date.now() - S.started_at)
+          DURATION - (serverNow() - Number(S.started_at))
         );
     
         const timer = $("t");
@@ -539,6 +552,7 @@
       // =====================================
     
       async function init() {
+        await clockReady;
         await load();
     
         if (!channel) {

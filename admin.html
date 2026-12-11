@@ -8,7 +8,7 @@
 
   <link href="https://fonts.googleapis.com/css2?family=Bungee&family=VT323&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
 </head>
 
 <body>
@@ -66,12 +66,18 @@
     let A = [];
     let PL = [];
     let channel = null;
-    let loading = false;
+    let messageTimer = null;
+    let loadErrorShown = false;
 
-    function message(text, isError = false) {
+    function message(text, isError = false, autoClearMs = 0) {
       const element = $("status");
       element.textContent = text || "";
       element.classList.toggle("error", isError);
+
+      clearTimeout(messageTimer);
+      if (text && autoClearMs > 0) {
+        messageTimer = setTimeout(() => message(""), autoClearMs);
+      }
     }
 
     async function runAction(action, successMessage) {
@@ -81,8 +87,9 @@
 
         if (result?.error) throw result.error;
 
-        message(successMessage || "Done!");
         await load();
+        // Affiché après load() pour ne pas être écrasé par le rafraîchissement
+        message(successMessage || "Done!", false, 4000);
       } catch (error) {
         console.error(error);
         message(error.message || "Something went wrong.", true);
@@ -194,7 +201,7 @@
         await setGame({
           phase: "question",
           q_idx: index,
-          started_at: Date.now(),
+          started_at: serverNow(),
           opts: options,
           correct
         });
@@ -208,7 +215,7 @@
       }
 
       await runAction(
-        () => setGame({ started_at: Date.now() - DURATION }),
+        () => setGame({ started_at: serverNow() - DURATION }),
         "Question revealed."
       );
     }
@@ -219,16 +226,18 @@
       }
 
       await runAction(async () => {
+        // Suppression dans l'ordre (réponses, joueurs, puis équipes)
+        // pour respecter les éventuelles clés étrangères.
         const operations = [
-          db.from("answers").delete().gte("q_idx", 0),
-          db.from("players").delete().not("id", "is", null),
-          db.from("groups").delete().gte("id", 0)
+          () => db.from("answers").delete().gte("q_idx", 0),
+          () => db.from("players").delete().not("id", "is", null),
+          () => db.from("groups").delete().gte("id", 0)
         ];
 
-        const results = await Promise.all(operations);
-        const failed = results.find((result) => result.error);
-
-        if (failed) throw failed.error;
+        for (const operation of operations) {
+          const { error } = await operation();
+          if (error) throw error;
+        }
 
         await setGame({
           phase: "lobby",
@@ -265,18 +274,45 @@
       }, "Team deleted.");
     }
 
+    // Ajout de points sans écraser une autre mise à jour :
+    // on relit le score sur le serveur, puis on ne l'écrit que s'il n'a
+    // pas changé entre-temps (compare-and-swap). Sinon on recommence.
+    async function addScore(id, delta) {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const current = await db
+          .from("groups")
+          .select("score")
+          .eq("id", id)
+          .single();
+
+        if (current.error) throw current.error;
+
+        const oldScore = current.data.score;
+        let query = db
+          .from("groups")
+          .update({ score: Number(oldScore || 0) + delta })
+          .eq("id", id);
+
+        query = oldScore === null
+          ? query.is("score", null)
+          : query.eq("score", oldScore);
+
+        const { data, error } = await query.select("id");
+
+        if (error) throw error;
+        if (data && data.length) return;
+      }
+
+      throw new Error("The score changed at the same time, please try again.");
+    }
+
     async function points(id, delta) {
       const group = G.find((item) => item.id === id);
       if (!group) return;
 
       await runAction(async () => {
         if (delta !== 0) {
-          const { error } = await db
-            .from("groups")
-            .update({ score: Number(group.score || 0) + delta })
-            .eq("id", id);
-
-          if (error) throw error;
+          await addScore(id, delta);
         }
 
         const { error } = await db
@@ -286,7 +322,7 @@
               gid: id,
               name: group.name,
               delta,
-              ts: Date.now()
+              ts: serverNow()
             }
           })
           .eq("id", 1);
@@ -309,10 +345,11 @@
       }, "Scores and answers reset.");
     }
 
-    async function load() {
-      if (loading) return;
-      loading = true;
+    // Un événement Realtime reçu pendant un chargement relance un
+    // chargement juste après, au lieu d'être ignoré.
+    const load = serializedLoader(loadOnce);
 
+    async function loadOnce() {
       try {
         const [state, groups, questions, players] = await Promise.all([
           getState(),
@@ -342,11 +379,17 @@
         }
 
         draw();
+
+        // Efface une ancienne erreur de chargement (mais pas les
+        // messages des actions, qui restent visibles).
+        if (loadErrorShown) {
+          loadErrorShown = false;
+          message("");
+        }
       } catch (error) {
         console.error(error);
+        loadErrorShown = true;
         message(error.message || "Could not load the game.", true);
-      } finally {
-        loading = false;
       }
     }
 
@@ -412,8 +455,6 @@
           </div>
         `;
       }).join("");
-
-      message("");
     }
 
     setInterval(() => {
@@ -421,7 +462,7 @@
 
       const remaining = Math.max(
         0,
-        DURATION - (Date.now() - Number(S.started_at || 0))
+        DURATION - (serverNow() - Number(S.started_at || 0))
       );
 
       $("st").textContent =
