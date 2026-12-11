@@ -12,6 +12,55 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 
 const DURATION = 30000;
 
+// ==========================================
+// HORLOGE SYNCHRONISÉE AVEC LE SERVEUR
+// ==========================================
+// Tous les appareils (admin, TV, téléphones) utilisent serverNow()
+// au lieu de Date.now(), pour que la fin du chrono arrive au même
+// moment partout, même si les horloges locales sont décalées.
+// Nécessite la fonction SQL public.server_now() (voir supabase/fixes.sql).
+// Si elle n'existe pas, on retombe sur l'horloge locale.
+
+let clockOffset = 0;
+
+function serverNow() {
+  return Date.now() + clockOffset;
+}
+
+async function syncClock() {
+  try {
+    let best = null;
+
+    for (let i = 0; i < 3; i++) {
+      const sentAt = Date.now();
+      const { data, error } = await db.rpc("server_now");
+      const receivedAt = Date.now();
+
+      if (error) throw error;
+
+      const serverTime = Number(data);
+      if (!Number.isFinite(serverTime)) throw new Error("Invalid server time");
+
+      const roundTrip = receivedAt - sentAt;
+
+      if (!best || roundTrip < best.roundTrip) {
+        best = {
+          roundTrip,
+          offset: serverTime + roundTrip / 2 - receivedAt
+        };
+      }
+    }
+
+    clockOffset = best.offset;
+    console.log("[BBC Clock] Offset:", Math.round(clockOffset), "ms");
+  } catch (error) {
+    console.warn("[BBC Clock] Sync unavailable, using local clock:", error?.message || error);
+  }
+}
+
+const clockReady = syncClock();
+setInterval(syncClock, 5 * 60 * 1000);
+
 const MUSIC_DIR = "musics";
 let currentMusic = null;
 
@@ -88,7 +137,36 @@ async function getGroups() {
 
 function isReveal(state) {
   if (!state || state.phase !== "question") return false;
-  return Date.now() - Number(state.started_at) >= DURATION;
+  return serverNow() - Number(state.started_at) >= DURATION;
+}
+
+// Exécute loadFn sans jamais lancer deux chargements en parallèle.
+// Si un appel arrive pendant un chargement, un nouveau chargement est
+// relancé juste après (rien n'est perdu), et la promesse renvoyée ne se
+// résout qu'une fois l'état le plus récent chargé.
+function serializedLoader(loadFn) {
+  let running = null;
+  let again = false;
+
+  return function load() {
+    if (running) {
+      again = true;
+      return running;
+    }
+
+    running = (async () => {
+      try {
+        do {
+          again = false;
+          await loadFn();
+        } while (again);
+      } finally {
+        running = null;
+      }
+    })();
+
+    return running;
+  };
 }
 
 function escapeHTML(value) {
@@ -200,8 +278,16 @@ function drawPixel(canvas, image, progress) {
     (width * image.naturalHeight) / image.naturalWidth
   );
 
-  canvas.width = width;
-  canvas.height = height;
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+
+  // Révélation : on affiche l'image nette
+  if (progress >= 1) {
+    context.clearRect(0, 0, width, height);
+    context.imageSmoothingEnabled = true;
+    context.drawImage(image, 0, 0, width, height);
+    return;
+  }
 
   const p = Math.max(0, Math.min(1, progress * 0.6));
 

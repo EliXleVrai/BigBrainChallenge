@@ -58,7 +58,7 @@
       console.log("[BBC PIXEL] Image chargée :", img.src);
     
       if (Q?.type === "pixel" && $("cv") && S) {
-        const elapsed = Date.now() - Number(S.started_at);
+        const elapsed = serverNow() - Number(S.started_at);
         const progress = Math.max(0, Math.min(1, elapsed / DURATION));
     
         drawPixel($("cv"), img, progress);
@@ -212,12 +212,16 @@
           done = false;
 
           if (state.phase === "question") {
-            sfx.start();
-
             currentQuestionId = questionId;
 
+            // « Reveal now » modifie started_at : ce n'est pas une
+            // nouvelle question, donc pas de son de départ. Le chrono
+            // détectera la fin et jouera le son de révélation.
             if (!isReveal(state)) {
+              sfx.start();
               playQuestionMusic();
+            } else {
+              stopQuestionMusic();
             }
           } else {
             currentQuestionId = null;
@@ -483,7 +487,7 @@
 
       seen = event.ts;
 
-      if (Date.now() - event.ts > 6000) return;
+      if (serverNow() - event.ts > 6000) return;
 
       const overlay = $("fx");
 
@@ -513,7 +517,7 @@
     setInterval(() => {
       if (!S || S.phase !== "question") return;
 
-      const elapsed = Date.now() - Number(S.started_at);
+      const elapsed = serverNow() - Number(S.started_at);
       const left = Math.max(0, DURATION - elapsed);
 
       const fill = $("fill");
@@ -566,9 +570,9 @@
 
       tone(1, 0, 0.01);
 
-      // Chargement
+      // Chargement (après synchronisation de l'horloge)
 
-      load();
+      clockReady.then(load);
 
       // Connexion temps réel
 
