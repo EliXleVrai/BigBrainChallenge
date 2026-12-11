@@ -1,167 +1,450 @@
+
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Admin · BBL</title>
-    <link
-      href="https://fonts.googleapis.com/css2?family=Bungee&family=VT323&display=swap"
-      rel="stylesheet"
-    />
-    <link rel="stylesheet" href="style.css" />
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
-  </head>
-  <body>
-    <div class="tv">
-      <div class="view" id="login">
-        <h1>ADMIN</h1>
-        <input id="pin" type="password" placeholder="PIN" />
-        <button onclick="go()">ENTER</button>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Admin · BBL Chanel</title>
+
+  <link href="https://fonts.googleapis.com/css2?family=Bungee&family=VT323&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+
+<body>
+  <div class="tv">
+    <div class="view" id="login">
+      <h1>BBL ADMIN</h1>
+      <h3>CONTROL ROOM ACCESS</h3>
+
+      <p><input id="email" type="email" placeholder="Admin email" autocomplete="username"></p>
+      <p><input id="password" type="password" placeholder="Password" autocomplete="current-password"></p>
+      <p><button id="loginBtn" onclick="go()">ENTER</button></p>
+
+      <p id="loginError" class="admin-message"></p>
+    </div>
+
+    <div class="view adm" id="app" hidden>
+      <div class="admin-header">
+        <div>
+          <h2>CONTROL ROOM</h2>
+          <p id="st">Connecting...</p>
+        </div>
+        <button onclick="logout()">LOG OUT</button>
       </div>
-      <div class="view adm" id="app" hidden>
-        <h2>CONTROL ROOM</h2>
-        <div id="st"></div>
-        <div id="qs"></div>
-        <div class="row">
-          <button onclick="newLobby()">🆕 New lobby</button
-          ><button onclick="reveal()">⏩ Reveal now</button
-          ><button onclick="setGame({ phase: 'podium' })">🏆 Podium</button
-          ><button onclick="setGame({ phase: 'lobby' })">📺 Lobby</button>
-        </div>
-        <div id="gs"></div>
-        <div class="row">
-          <input id="gn" placeholder="New group" /><button onclick="addG()">
-            + Group</button
-          ><button onclick="resetS()">Reset scores</button>
-        </div>
+
+      <p id="status" class="admin-message"></p>
+
+      <h3>QUESTIONS</h3>
+      <div id="qs" class="admin-questions"></div>
+
+      <h3>GAME CONTROLS</h3>
+      <div class="row admin-actions">
+        <button onclick="newLobby()">🆕 New lobby</button>
+        <button onclick="reveal()">⏩ Reveal now</button>
+        <button onclick="setPhase('podium')">🏆 Podium</button>
+        <button onclick="setPhase('lobby')">📺 Lobby</button>
+      </div>
+
+      <h3>TEAMS</h3>
+      <div id="gs"></div>
+
+      <div class="row admin-add">
+        <input id="gn" placeholder="New team name">
+        <button onclick="addG()">+ GROUP</button>
+        <button onclick="resetS()">RESET SCORES</button>
       </div>
     </div>
-    <script src="shared.js"></script>
-    <script>
-      let S,
-        G = [],
-        Qs = [],
-        A = [],
-        PL = [];
-      const setGame = (p) => db.from("game").update(p).eq("id", 1);
-      async function launch(i) {
-        const q = Qs.find((x) => x.idx == i);
-        let opts = q.options,
-          correct = q.correct;
-        if (q.type == "pixel") {
-          const o = (await db.from("pool").select("label")).data
-            .map((x) => x.label)
-            .filter((l) => l != q.answer)
-            .sort(() => Math.random() - 0.5)
-            .slice(0, 5);
-          o.push(q.answer);
-          o.sort(() => Math.random() - 0.5);
-          opts = o;
-          correct = o.indexOf(q.answer);
-        }
-        setGame({
-          phase: "question",
-          q_idx: i,
-          started_at: Date.now(),
-          opts,
-          correct,
-        });
+  </div>
+
+  <script src="shared.js"></script>
+
+  <script>
+    let S = null;
+    let G = [];
+    let Qs = [];
+    let A = [];
+    let PL = [];
+    let channel = null;
+    let loading = false;
+
+    function message(text, isError = false) {
+      const element = $("status");
+      element.textContent = text || "";
+      element.classList.toggle("error", isError);
+    }
+
+    async function runAction(action, successMessage) {
+      try {
+        message("Working...");
+        const result = await action();
+
+        if (result?.error) throw result.error;
+
+        message(successMessage || "Done!");
+        await load();
+      } catch (error) {
+        console.error(error);
+        message(error.message || "Something went wrong.", true);
       }
-      async function newLobby() {
-        if (!confirm("New lobby? Teams, players and answers are deleted."))
-          return;
-        await db.from("answers").delete().gte("q_idx", 0);
-        await db.from("players").delete().not("id", "is", null);
-        await db.from("groups").delete().gte("id", 0);
-        setGame({
+    }
+
+    async function go() {
+      const email = $("email").value.trim();
+      const password = $("password").value;
+
+      if (!email || !password) {
+        $("loginError").textContent = "Enter your email and password.";
+        return;
+      }
+
+      $("loginBtn").disabled = true;
+      $("loginError").textContent = "Signing in...";
+
+      try {
+        const { data, error } = await db.auth.signInWithPassword({
+          email,
+          password
+        });
+
+        if (error) throw error;
+
+        if (!data.session) throw new Error("No session created.");
+
+        $("login").hidden = true;
+        $("app").hidden = false;
+
+        if (channel) await db.removeChannel(channel);
+        channel = live(["game", "groups", "answers", "players"], () => {
+          load().catch(console.error);
+        });
+
+        await load();
+      } catch (error) {
+        $("loginError").textContent = error.message || "Login failed.";
+      } finally {
+        $("loginBtn").disabled = false;
+      }
+    }
+
+    async function logout() {
+      if (channel) {
+        await db.removeChannel(channel);
+        channel = null;
+      }
+
+      await db.auth.signOut();
+      $("app").hidden = true;
+      $("login").hidden = false;
+      $("password").value = "";
+      $("loginError").textContent = "Signed out.";
+    }
+
+    async function setGame(values) {
+      const { error } = await db
+        .from("game")
+        .update(values)
+        .eq("id", 1);
+
+      if (error) throw error;
+    }
+
+    async function setPhase(phase) {
+      await runAction(
+        () => setGame({ phase }),
+        "Game phase changed to " + phase + "."
+      );
+    }
+
+    function shuffle(array) {
+      const result = [...array];
+
+      for (let i = result.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [result[i], result[j]] = [result[j], result[i]];
+      }
+
+      return result;
+    }
+
+    async function launch(index) {
+      const question = Qs.find((item) => item.idx == index);
+      if (!question) return;
+
+      await runAction(async () => {
+        let options = question.options;
+        let correct = question.correct;
+
+        if (question.type === "pixel") {
+          const { data, error } = await db
+            .from("pool")
+            .select("label");
+
+          if (error) throw error;
+
+          const pool = (data || [])
+            .map((item) => item.label)
+            .filter((label) => label && label !== question.answer);
+
+          const distractors = shuffle(pool).slice(0, 5);
+          options = shuffle([...distractors, question.answer]);
+          correct = options.indexOf(question.answer);
+        }
+
+        await setGame({
+          phase: "question",
+          q_idx: index,
+          started_at: Date.now(),
+          opts: options,
+          correct
+        });
+      }, "Question " + index + " launched!");
+    }
+
+    async function reveal() {
+      if (!S || S.phase !== "question") {
+        message("There is no active question.", true);
+        return;
+      }
+
+      await runAction(
+        () => setGame({ started_at: Date.now() - DURATION }),
+        "Question revealed."
+      );
+    }
+
+    async function newLobby() {
+      if (!confirm("Start a new lobby? Teams, players and answers will be deleted.")) {
+        return;
+      }
+
+      await runAction(async () => {
+        const operations = [
+          db.from("answers").delete().gte("q_idx", 0),
+          db.from("players").delete().not("id", "is", null),
+          db.from("groups").delete().gte("id", 0)
+        ];
+
+        const results = await Promise.all(operations);
+        const failed = results.find((result) => result.error);
+
+        if (failed) throw failed.error;
+
+        await setGame({
           phase: "lobby",
           code: Math.random().toString(36).slice(2, 6).toUpperCase(),
-          event: null,
+          q_idx: null,
+          started_at: null,
+          opts: null,
+          correct: null,
+          event: null
         });
-      }
-      const reveal = () => setGame({ started_at: Date.now() - DURATION });
-      async function pts(id, d) {
-        const g = G.find((x) => x.id == id);
-        if (d)
-          await db
+      }, "New lobby created!");
+    }
+
+    async function addG() {
+      const name = $("gn").value.trim();
+      if (!name) return;
+
+      await runAction(async () => {
+        const { error } = await db
+          .from("groups")
+          .insert({ name, score: 0 });
+
+        if (error) throw error;
+        $("gn").value = "";
+      }, "Team added!");
+    }
+
+    async function deleteGroup(id) {
+      if (!confirm("Delete this team?")) return;
+
+      await runAction(async () => {
+        const { error } = await db.from("groups").delete().eq("id", id);
+        if (error) throw error;
+      }, "Team deleted.");
+    }
+
+    async function points(id, delta) {
+      const group = G.find((item) => item.id === id);
+      if (!group) return;
+
+      await runAction(async () => {
+        if (delta !== 0) {
+          const { error } = await db
             .from("groups")
-            .update({ score: g.score + d })
+            .update({ score: Number(group.score || 0) + delta })
             .eq("id", id);
-        setGame({ event: { gid: id, name: g.name, delta: d, ts: Date.now() } });
-      }
-      const delG = async (id) => {
-        if (confirm("Delete group?"))
-          await db.from("groups").delete().eq("id", id);
-      };
-      const addG = async () => {
-        if ($("gn").value.trim()) {
-          await db.from("groups").insert({ name: $("gn").value.trim() });
-          $("gn").value = "";
+
+          if (error) throw error;
         }
-      };
-      const resetS = async () => {
-        if (confirm("Reset all scores and answers?")) {
-          await db.from("groups").update({ score: 0 }).gte("id", 0);
-          await db.from("answers").delete().gte("q_idx", 0);
+
+        const { error } = await db
+          .from("game")
+          .update({
+            event: {
+              gid: id,
+              name: group.name,
+              delta,
+              ts: Date.now()
+            }
+          })
+          .eq("id", 1);
+
+        if (error) throw error;
+      }, delta > 0 ? "+" + delta + " points awarded!" : "Team updated.");
+    }
+
+    async function resetS() {
+      if (!confirm("Reset every team's score and delete all answers?")) return;
+
+      await runAction(async () => {
+        const results = await Promise.all([
+          db.from("groups").update({ score: 0 }).gte("id", 0),
+          db.from("answers").delete().gte("q_idx", 0)
+        ]);
+
+        const failed = results.find((result) => result.error);
+        if (failed) throw failed.error;
+      }, "Scores and answers reset.");
+    }
+
+    async function load() {
+      if (loading) return;
+      loading = true;
+
+      try {
+        const [state, groups, questions, players] = await Promise.all([
+          getState(),
+          getGroups(),
+          db.from("questions").select("*").order("idx"),
+          db.from("players").select("id,group_id")
+        ]);
+
+        if (questions.error) throw questions.error;
+        if (players.error) throw players.error;
+
+        S = state;
+        G = groups;
+        Qs = questions.data || [];
+        PL = players.data || [];
+
+        if (S.phase === "question") {
+          const { data, error } = await db
+            .from("answers")
+            .select("*")
+            .eq("q_idx", S.q_idx);
+
+          if (error) throw error;
+          A = data || [];
+        } else {
+          A = [];
         }
-      };
-      function go() {
-        if ($("pin").value == ADMIN_PIN) {
-          $("login").hidden = true;
-          $("app").hidden = false;
-          load();
-          live(["game", "groups", "answers", "players"], load);
-        }
-      }
-      async function load() {
-        S = await getState();
-        G = await getGroups();
-        Qs = (await db.from("questions").select("*").order("idx")).data || [];
-        PL = (await db.from("players").select("id,group_id")).data || [];
-        A =
-          S.phase == "question"
-            ? (await db.from("answers").select("*").eq("q_idx", S.q_idx))
-                .data || []
-            : [];
+
         draw();
+      } catch (error) {
+        console.error(error);
+        message(error.message || "Could not load the game.", true);
+      } finally {
+        loading = false;
       }
-      function draw() {
-        const cur = Qs.find((q) => q.idx == S.q_idx);
-        $("qs").innerHTML = Qs.map(
-          (q) =>
-            `<button class="${S.phase == "question" && S.q_idx == q.idx ? "on" : ""}" onclick="launch(${q.idx})">▶ Q${q.idx} ${q.text.slice(0, 26)}</button>`,
-        ).join("");
-        $("gs").innerHTML = G.map((g) => {
-          const a = A.find((x) => x.group_id == g.id),
-            pr = cur && cur.type == "price",
-            r = a
-              ? pr
-                ? a.choice + " (Δ " + Math.abs(a.choice - S.correct) + ")"
-                : L[a.choice] + (a.choice == S.correct ? " ✓" : " ✗")
-              : "–";
-          return `<div class="gr"><b>${g.name}</b> (${PL.filter((p) => p.group_id == g.id).length} players) ${g.score} pts ${S.phase == "question" ? "· answer: " + r : ""}<br>${[1, 2, 3, -1].map((d) => `<button onclick="pts(${g.id},${d})">${d > 0 ? "+" : ""}${d}</button>`).join("")}<button onclick="pts(${g.id},0)">✗ buzzer</button><button onclick="delG(${g.id})">🗑</button></div>`;
-        }).join("");
+    }
+
+    function draw() {
+      if (!S) return;
+
+      $("qs").innerHTML = Qs.map((question) => {
+        const active = S.phase === "question" && S.q_idx == question.idx;
+
+        return `
+          <button
+            class="${active ? "on" : ""}"
+            onclick="launch(${Number(question.idx)})"
+          >
+            ▶ Q${Number(question.idx)} · ${escapeHTML(
+              String(question.text || "").slice(0, 35)
+            )}
+          </button>
+        `;
+      }).join("");
+
+      const currentQuestion = Qs.find((q) => q.idx == S.q_idx);
+
+      $("gs").innerHTML = G.map((group) => {
+        const answer = A.find((item) => item.group_id === group.id);
+        const players = PL.filter((player) => player.group_id === group.id).length;
+
+        let answerText = "–";
+
+        if (answer && S.phase === "question") {
+          if (currentQuestion?.type === "price") {
+            answerText = String(answer.choice);
+          } else {
+            answerText = L[answer.choice] || String(answer.choice);
+            if (isReveal(S)) {
+              answerText += answer.choice == S.correct ? " ✓" : " ✗";
+            }
+          }
+        }
+
+        return `
+          <div class="gr">
+            <div class="team-line">
+              <b>${escapeHTML(group.name)}</b>
+              <span>${Number(group.score || 0)} pts</span>
+            </div>
+
+            <div>
+              ${players} players
+              ${S.phase === "question" ? " · Answer: " + escapeHTML(answerText) : ""}
+            </div>
+
+            <div class="team-controls">
+              ${[1, 2, 3, -1].map((delta) => `
+                <button onclick="points(${Number(group.id)},${delta})">
+                  ${delta > 0 ? "+" : ""}${delta}
+                </button>
+              `).join("")}
+
+              <button onclick="points(${Number(group.id)},0)">✗ BUZZER</button>
+              <button onclick="deleteGroup(${Number(group.id)})">🗑</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      message("");
+    }
+
+    setInterval(() => {
+      if (!S) return;
+
+      const remaining = Math.max(
+        0,
+        DURATION - (Date.now() - Number(S.started_at || 0))
+      );
+
+      $("st").textContent =
+        "Lobby: " + (S.code || "-") +
+        " · Phase: " + S.phase +
+        (S.phase === "question"
+          ? " · Q" + S.q_idx +
+            (remaining <= 0
+              ? " · REVEALED"
+              : " · " + Math.ceil(remaining / 1000) + "s")
+          : "");
+    }, 250);
+
+    db.auth.getSession().then(async ({ data }) => {
+      if (data.session) {
+        $("login").hidden = true;
+        $("app").hidden = false;
+        channel = live(["game", "groups", "answers", "players"], () => {
+          load().catch(console.error);
+        });
+        await load();
       }
-      setInterval(() => {
-        if (S)
-          $("st").textContent =
-            "Lobby: " +
-            (S.code || "-") +
-            " · Phase: " +
-            S.phase +
-            (S.phase == "question"
-              ? " · Q" +
-                S.q_idx +
-                (isReveal(S)
-                  ? " · revealed"
-                  : " · " +
-                    Math.ceil(
-                      Math.max(0, DURATION - (Date.now() - S.started_at)) /
-                        1000,
-                    ) +
-                    "s")
-              : "");
-      }, 500);
-    </script>
-  </body>
+    });
+  </script>
+</body>
 </html>
