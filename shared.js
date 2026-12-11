@@ -203,23 +203,25 @@ function drawPixel(canvas, image, progress) {
   canvas.width = width;
   canvas.height = height;
 
-  // Progression non linéaire : très pixelisé au début
   const p = Math.max(0, Math.min(1, progress));
-  const factor = 0.005 + Math.pow(p, 2.2) * 0.995;
 
-  // Résolution de départ : seulement quelques pixels !
-  const smallWidth = Math.max(4, Math.round(width * factor));
-  const smallHeight = Math.max(3, Math.round(height * factor));
+  // Début extrêmement pixelisé, puis amélioration progressive
+  const factor = Math.pow(p, 3.5);
+
+  // Seulement 1 à 3 gros pixels au tout début
+  const smallWidth = Math.max(1, Math.round(1 + 799 * factor));
+  const smallHeight = Math.max(1, Math.round(height * smallWidth / width));
+
+  // Canvas temporaire pour éviter les artefacts
+  const temp = document.createElement("canvas");
+  temp.width = smallWidth;
+  temp.height = smallHeight;
+
+  const tempContext = temp.getContext("2d");
+  tempContext.imageSmoothingEnabled = true;
+  tempContext.drawImage(image, 0, 0, smallWidth, smallHeight);
 
   context.clearRect(0, 0, width, height);
   context.imageSmoothingEnabled = false;
-
-  // Réduction puis agrandissement sans lissage
-  context.drawImage(image, 0, 0, smallWidth, smallHeight);
-  context.drawImage(
-    canvas,
-    0, 0, smallWidth, smallHeight,
-    0, 0, width, height
-  );
+  context.drawImage(temp, 0, 0, smallWidth, smallHeight, 0, 0, width, height);
 }
-
