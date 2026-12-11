@@ -206,10 +206,10 @@ function drawPixel(canvas, image, progress) {
   const p = Math.max(0, Math.min(1, progress));
 
   // Début extrêmement pixelisé, puis amélioration progressive
-  const factor = 0.001 + Math.pow(p, 4) * 0.999;
+  const factor = 0.003 + Math.pow(p, 2.2) * 0.997;
 
   // Seulement 1 à 3 gros pixels au tout début
-  const smallWidth = Math.max(1, Math.round(1 + 799 * factor));
+  const smallWidth = Math.max(2, Math.round(1 + 799 * factor));
   const smallHeight = Math.max(1, Math.round(height * smallWidth / width));
 
   // Canvas temporaire pour éviter les artefacts
