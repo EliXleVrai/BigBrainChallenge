@@ -415,3 +415,138 @@ input {
     flex: 1 1 42px;
   }
 }
+
+
+/* =====================================
+   BBL CHANEL — CRT TELEVISION DESIGN
+   ===================================== */
+
+:root {
+  --crt-case: #6b3825;
+  --crt-dark: #24150f;
+  --crt-screen: #100e0b;
+  --crt-cream: #efd4a4;
+}
+
+/* Fond général */
+body {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 14px;
+  background:
+    radial-gradient(ellipse at center, #533322 0%, #21150f 75%);
+}
+
+/* Coque du téléviseur */
+.tv {
+  position: relative;
+  width: min(920px, 94vw);
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 22px;
+  border: 5px solid #3b2117;
+  border-radius: 35px;
+  background:
+    linear-gradient(145deg, #c48b5b, #81482d 45%, #4b291d);
+  box-shadow:
+    inset 0 3px 5px #f0c18b88,
+    inset 0 -8px 12px #24130e,
+    0 12px 0 #29170f,
+    0 22px 40px #000b;
+}
+
+/* Encadrement intérieur */
+.tv::before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border: 2px solid #e0ad76;
+  border-radius: 25px;
+  pointer-events: none;
+  opacity: .65;
+}
+
+/* Vitre de l'écran */
+.tv .view {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 300px;
+  border: 8px solid #211711;
+  border-radius: 24px;
+  background: var(--crt-screen);
+  box-shadow:
+    inset 0 0 35px #000,
+    0 0 0 3px #a66c43,
+    0 0 22px #000;
+}
+
+/* Reflets et lignes cathodiques */
+.tv .view::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    linear-gradient(
+      125deg,
+      #ffffff12 0%,
+      transparent 24%,
+      transparent 70%,
+      #ffffff08 100%
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      #0000000c 2px,
+      transparent 4px
+    );
+}
+
+/* Lueur sur les bords de la vitre */
+.tv .view::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 19;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 30px #0009,
+    inset 0 0 8px #efd4a422;
+}
+
+/* Petite finition */
+.tv {
+  transform: perspective(1200px) rotateX(.5deg);
+}
+
+/* Téléphone */
+@media (max-width: 600px) {
+  body {
+    padding: 12px 8px;
+    align-items: flex-start;
+  }
+
+  .tv {
+    width: 100%;
+    padding: 12px;
+    border-radius: 23px;
+    border-width: 3px;
+  }
+
+  .tv::before {
+    inset: 5px;
+    border-radius: 17px;
+  }
+
+  .tv .view {
+    min-height: 260px;
+    border-width: 5px;
+    border-radius: 15px;
+  }
+}
