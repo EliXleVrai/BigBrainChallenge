@@ -304,6 +304,10 @@
       return (G.find(g => g.id == id) || {}).name || "Unknown";
     }
 
+    function pn(id) {
+      return (PL.find(p => p.id == id) || {}).name || "?";
+    }
+
     function board() {
       return `
         <div class="board">
@@ -315,6 +319,30 @@
           `).join("")}
         </div>
       `;
+    }
+
+    // Nombre de réponses pendant la question, puis gains de la manche
+    function roundInfo(revealed) {
+      if (!revealed) {
+        const total = PL.filter(p => p.group_id).length;
+        return `<p>${A.length}/${total} answers</p>`;
+      }
+
+      const gains = G
+        .map(g => ({
+          name: g.name,
+          points: A
+            .filter(a => a.group_id == g.id)
+            .reduce((sum, a) => sum + (Number(a.points) || 0), 0)
+        }))
+        .filter(item => item.points > 0)
+        .sort((a, b) => b.points - a.points);
+
+      return gains.length
+        ? `<p>${gains.map(item =>
+            escapeHTML(item.name) + " +" + item.points
+          ).join(" · ")}</p>`
+        : "";
     }
 
     function lobby() {
@@ -375,8 +403,11 @@
               )
               .map(a => `
                 <div class="g">
-                  ${escapeHTML(gn(a.group_id))}
-                  <span>${Number(a.choice)}</span>
+                  ${escapeHTML(pn(a.player_id))}
+                  <small>${escapeHTML(gn(a.group_id))}</small>
+                  <span>${Number(a.choice)}${
+                    a.points > 0 ? " · +" + Number(a.points) : ""
+                  }</span>
                 </div>
               `)
               .join("");
@@ -415,6 +446,8 @@
           <h2>${escapeHTML(Q.text)}</h2>
 
           ${content}
+
+          ${roundInfo(revealed)}
 
           ${board()}
         `;

@@ -21,6 +21,7 @@
       let G = [];
       let P = null;
       let mine = null;
+      let minePoints = null;
       let seen = 0;
       let msg = "";
       let err = "";
@@ -63,12 +64,14 @@
             : null;
     
           mine = null;
+          minePoints = null;
     
-          if (Q && P?.group_id) {
+          // Chaque joueur a sa propre réponse
+          if (Q && P) {
             const result = await db
               .from("answers")
-              .select("choice")
-              .eq("group_id", P.group_id)
+              .select("choice,points")
+              .eq("player_id", P.id)
               .eq("q_idx", S.q_idx)
               .limit(1);
     
@@ -77,6 +80,9 @@
             const row = result.data?.[0];
             mine = row
               ? Number(row.choice)
+              : null;
+            minePoints = row && row.points != null
+              ? Number(row.points)
               : null;
           }
     
@@ -281,11 +287,14 @@
             .from("answers")
             .upsert(
               {
+                player_id: P.id,
                 group_id: P.group_id,
                 q_idx: S.q_idx,
-                choice: choice
+                choice: choice,
+                // Remplacé par l'heure du serveur (trigger SQL)
+                answered_at: serverNow()
               },
-              { onConflict: "group_id,q_idx" }
+              { onConflict: "player_id,q_idx" }
             );
     
           if (result.error) throw result.error;
@@ -316,6 +325,15 @@
       // =====================================
       // AFFICHAGE
       // =====================================
+
+      // Points gagnés sur la question (une fois comptabilisés par l'admin)
+      function result() {
+        if (!isCorrect(mine, S.correct)) return "";
+
+        return minePoints != null
+          ? `<h1>+${minePoints} POINT${minePoints > 1 ? "S" : ""}!</h1>`
+          : "<p>Counting points…</p>";
+      }
     
       function draw(force = false) {
         const v = $("view");
@@ -423,6 +441,7 @@
         let html = `
           <h3>
             ${escapeHTML(P.name)}
+            (${Number(P.score) || 0} pts)
             · ${escapeHTML(g.name)}
             · ${Number(g.score) || 0} pts
     
@@ -463,6 +482,7 @@
               ? `
                 <h1>${escapeHTML(String(S.correct))}</h1>
                 <p>Your guess: ${mine ?? "–"}</p>
+                ${result()}
               `
               : `
                 <p>
@@ -501,8 +521,8 @@
             if (revealed) {
               html += mine == null
                 ? "<p>No answer…</p>"
-                : mine == S.correct
-                  ? "<h3>✓ GOOD ANSWER!</h3>"
+                : isCorrect(mine, S.correct)
+                  ? "<h3>✓ GOOD ANSWER!</h3>" + result()
                   : "<h3>✗ NOT THIS TIME</h3>";
             }
           }
@@ -538,7 +558,8 @@
     
         if (timer) {
           timer.textContent = left
-            ? "⏱ " + Math.ceil(left / 1000) + "s"
+            ? "⏱ " + Math.ceil(left / 1000) + "s · good answer = +" +
+              speedPoints(DURATION - left) + " pts"
             : "";
         }
     

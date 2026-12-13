@@ -12,6 +12,27 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 
 const DURATION = 30000;
 
+// Nombre de choix des questions à choix multiples.
+const CHOICES = 6;
+
+// Points d'une bonne réponse selon le temps de réponse (en ms depuis
+// le lancement de la question) :
+//   0–5 s  → +3   ·   5–15 s → +2   ·   15–30 s → +1
+const SPEED_POINTS = [
+  { until: 5000, points: 3 },
+  { until: 15000, points: 2 },
+  { until: Infinity, points: 1 }
+];
+
+function speedPoints(elapsedMs) {
+  const elapsed = Math.max(0, Number(elapsedMs) || 0);
+  return SPEED_POINTS.find((step) => elapsed < step.until).points;
+}
+
+function isCorrect(choice, correct) {
+  return choice != null && correct != null && Number(choice) === Number(correct);
+}
+
 // ==========================================
 // HORLOGE SYNCHRONISÉE AVEC LE SERVEUR
 // ==========================================
