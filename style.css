@@ -748,3 +748,10 @@ body {
     padding: 9px !important;
   }
 }
+
+/* Questions à 6 choix : 3 colonnes sur grand écran */
+@media (min-width: 1000px) {
+  .opts:has(> :nth-child(5)) {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}

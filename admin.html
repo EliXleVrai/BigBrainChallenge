@@ -157,10 +157,11 @@
     }
 
     async function setPhase(phase) {
-      await runAction(
-        () => setGame({ phase }),
-        "Game phase changed to " + phase + "."
-      );
+      await runAction(async () => {
+        // On comptabilise la question en cours avant d'en sortir
+        await scoreQuestion(S);
+        await setGame({ phase });
+      }, "Game phase changed to " + phase + ".");
     }
 
     function shuffle(array) {
@@ -179,6 +180,13 @@
       if (!question) return;
 
       await runAction(async () => {
+        // Comptabilise la question précédente (réponses arrivées tard)
+        await scoreQuestion(S);
+
+        // Relancer une question repart de zéro pour ses réponses
+        const cleared = await db.from("answers").delete().eq("q_idx", index);
+        if (cleared.error) throw cleared.error;
+
         let options = question.options;
         let correct = question.correct;
 
@@ -193,15 +201,21 @@
             .map((item) => item.label)
             .filter((label) => label && label !== question.answer);
 
-          const distractors = shuffle(pool).slice(0, 5);
+          const distractors = shuffle(pool).slice(0, CHOICES - 1);
           options = shuffle([...distractors, question.answer]);
           correct = options.indexOf(question.answer);
         }
 
+        const launchedAt = serverNow();
+
         await setGame({
           phase: "question",
           q_idx: index,
-          started_at: serverNow(),
+          started_at: launchedAt,
+          // Heure réelle de lancement : started_at est modifié par
+          // « Reveal now », mais le calcul des points doit utiliser
+          // l'heure de lancement d'origine.
+          launched_at: launchedAt,
           opts: options,
           correct
         });
@@ -244,6 +258,7 @@
           code: Math.random().toString(36).slice(2, 6).toUpperCase(),
           q_idx: null,
           started_at: null,
+          launched_at: null,
           opts: null,
           correct: null,
           event: null
@@ -277,10 +292,10 @@
     // Ajout de points sans écraser une autre mise à jour :
     // on relit le score sur le serveur, puis on ne l'écrit que s'il n'a
     // pas changé entre-temps (compare-and-swap). Sinon on recommence.
-    async function addScore(id, delta) {
+    async function addScore(id, delta, table = "groups") {
       for (let attempt = 0; attempt < 5; attempt++) {
         const current = await db
-          .from("groups")
+          .from(table)
           .select("score")
           .eq("id", id)
           .single();
@@ -289,7 +304,7 @@
 
         const oldScore = current.data.score;
         let query = db
-          .from("groups")
+          .from(table)
           .update({ score: Number(oldScore || 0) + delta })
           .eq("id", id);
 
@@ -304,6 +319,100 @@
       }
 
       throw new Error("The score changed at the same time, please try again.");
+    }
+
+    // ==========================================
+    // POINTS AUTOMATIQUES
+    // ==========================================
+    // Bonne réponse : +3 (0–5 s), +2 (5–15 s), +1 (15–30 s).
+    // Les points vont au joueur ET à son équipe : le score d'une équipe
+    // est donc la somme des points de ses joueurs.
+    // Chaque réponse n'est comptée qu'une fois (colonne points à null tant
+    // qu'elle n'est pas comptabilisée), même si plusieurs onglets admin
+    // sont ouverts ou si la fonction est appelée plusieurs fois.
+    async function scoreQuestion(state) {
+      if (!state || state.phase !== "question" || state.q_idx == null) return 0;
+
+      const launchedAt = Number(state.launched_at ?? state.started_at);
+
+      const { data, error } = await db
+        .from("answers")
+        .select("*")
+        .eq("q_idx", state.q_idx)
+        .is("points", null);
+
+      if (error) throw error;
+
+      const playerGains = new Map();
+      const teamGains = new Map();
+      let scored = 0;
+
+      for (const answer of data || []) {
+        const earned = isCorrect(answer.choice, state.correct)
+          ? speedPoints(Number(answer.answered_at) - launchedAt)
+          : 0;
+
+        // Mise à jour conditionnelle : si un autre onglet l'a déjà
+        // comptée, aucune ligne n'est renvoyée et on l'ignore.
+        const marked = await db
+          .from("answers")
+          .update({ points: earned })
+          .eq("player_id", answer.player_id)
+          .eq("q_idx", answer.q_idx)
+          .is("points", null)
+          .select("player_id");
+
+        if (marked.error) throw marked.error;
+        if (!marked.data?.length || earned <= 0) continue;
+
+        scored++;
+        playerGains.set(answer.player_id, (playerGains.get(answer.player_id) || 0) + earned);
+
+        if (answer.group_id != null) {
+          teamGains.set(answer.group_id, (teamGains.get(answer.group_id) || 0) + earned);
+        }
+      }
+
+      for (const [playerId, earned] of playerGains) {
+        await addScore(playerId, earned, "players");
+      }
+
+      for (const [groupId, earned] of teamGains) {
+        await addScore(groupId, earned, "groups");
+      }
+
+      return scored;
+    }
+
+    // Comptabilise automatiquement chaque question à la fin du chrono.
+    // Petit délai pour laisser arriver les réponses envoyées à la
+    // dernière seconde.
+    const SCORE_DELAY = 1500;
+    let scoredRound = null;
+    let scoringRound = false;
+
+    async function autoScore() {
+      if (!S || S.phase !== "question" || scoringRound) return;
+
+      const round = S.q_idx + "-" + S.launched_at + "-" + S.started_at;
+      if (round === scoredRound) return;
+
+      const elapsed = serverNow() - Number(S.started_at);
+      if (elapsed < DURATION + SCORE_DELAY) return;
+
+      scoringRound = true;
+
+      try {
+        await scoreQuestion(S);
+        scoredRound = round;
+        await load();
+      } catch (error) {
+        console.error(error);
+        message("Scoring failed: " + (error.message || error), true);
+        scoredRound = round;
+      } finally {
+        scoringRound = false;
+      }
     }
 
     async function points(id, delta) {
@@ -337,6 +446,7 @@
       await runAction(async () => {
         const results = await Promise.all([
           db.from("groups").update({ score: 0 }).gte("id", 0),
+          db.from("players").update({ score: 0 }).not("id", "is", null),
           db.from("answers").delete().gte("q_idx", 0)
         ]);
 
@@ -355,7 +465,7 @@
           getState(),
           getGroups(),
           db.from("questions").select("*").order("idx"),
-          db.from("players").select("id,group_id")
+          db.from("players").select("id,name,group_id,score")
         ]);
 
         if (questions.error) throw questions.error;
@@ -399,6 +509,14 @@
       $("qs").innerHTML = Qs.map((question) => {
         const active = S.phase === "question" && S.q_idx == question.idx;
 
+        // Les QCM doivent avoir CHOICES (6) propositions
+        const count = Array.isArray(question.options) ? question.options.length : 0;
+        const warning = question.type !== "price" &&
+          question.type !== "pixel" &&
+          count !== CHOICES
+            ? ` ⚠ ${count}/${CHOICES} choices`
+            : "";
+
         return `
           <button
             class="${active ? "on" : ""}"
@@ -406,7 +524,7 @@
           >
             ▶ Q${Number(question.idx)} · ${escapeHTML(
               String(question.text || "").slice(0, 35)
-            )}
+            )}${warning}
           </button>
         `;
       }).join("");
@@ -414,21 +532,24 @@
       const currentQuestion = Qs.find((q) => q.idx == S.q_idx);
 
       $("gs").innerHTML = G.map((group) => {
-        const answer = A.find((item) => item.group_id === group.id);
-        const players = PL.filter((player) => player.group_id === group.id).length;
+        const members = PL.filter((player) => player.group_id === group.id);
+        const answers = A.filter((item) => item.group_id === group.id);
 
-        let answerText = "–";
+        const answerText = answers.map((answer) => {
+          const player = PL.find((item) => item.id === answer.player_id);
+          let text = (player ? player.name : "?") + ": ";
 
-        if (answer && S.phase === "question") {
-          if (currentQuestion?.type === "price") {
-            answerText = String(answer.choice);
-          } else {
-            answerText = L[answer.choice] || String(answer.choice);
-            if (isReveal(S)) {
-              answerText += answer.choice == S.correct ? " ✓" : " ✗";
-            }
+          text += currentQuestion?.type === "price"
+            ? String(answer.choice)
+            : L[answer.choice] || String(answer.choice);
+
+          if (isReveal(S)) {
+            text += isCorrect(answer.choice, S.correct) ? " ✓" : " ✗";
+            if (answer.points != null) text += " +" + Number(answer.points);
           }
-        }
+
+          return text;
+        }).join(", ") || "–";
 
         return `
           <div class="gr">
@@ -438,8 +559,14 @@
             </div>
 
             <div>
-              ${players} players
-              ${S.phase === "question" ? " · Answer: " + escapeHTML(answerText) : ""}
+              ${members.length} players
+              (${members.map((player) =>
+                escapeHTML(player.name) + " " + Number(player.score || 0)
+              ).join(", ") || "–"})
+              ${S.phase === "question"
+                ? " · Answers " + answers.length + "/" + members.length +
+                  ": " + escapeHTML(answerText)
+                : ""}
             </div>
 
             <div class="team-controls">
@@ -474,6 +601,8 @@
               ? " · REVEALED"
               : " · " + Math.ceil(remaining / 1000) + "s")
           : "");
+
+      autoScore();
     }, 250);
 
     db.auth.getSession().then(async ({ data }) => {
